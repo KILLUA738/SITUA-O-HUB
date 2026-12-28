@@ -11,7 +11,7 @@ local env = getgenv and getgenv() or _G
 if env.RyuzakiCleanup then pcall(env.RyuzakiCleanup) end
 
 local enabled = false
-local lead = 0.05 -- segundos de antecedencia para compensar o atraso do toque
+local lead = 0 -- segundos de antecedencia para compensar o atraso do toque
 local useTouch = UIS.TouchEnabled
 local connections, labels, states = {}, {}, {}
 
@@ -47,9 +47,9 @@ local title = make("TextLabel", "Ryuzaki Hub", 8, 6, 112)
 local mini = make("TextButton", "-", 126, 6, 30)
 local close = make("TextButton", "X", 162, 6, 30)
 local toggle = make("TextButton", "Auto Perfeito: OFF", 8, 42, 184)
-local minus = make("TextButton", "-", 8, 78, 40)
-local ratioText = make("TextLabel", "adiantar: 50ms", 52, 78, 96)
-local plus = make("TextButton", "+", 152, 78, 40)
+local minus = make("TextButton", "tarde", 8, 78, 40)
+local ratioText = make("TextLabel", "adiantar: 0ms", 52, 78, 96)
+local plus = make("TextButton", "cedo", 152, 78, 40)
 local modeBtn = make("TextButton", useTouch and "clique: toque" or "clique: mouse", 8, 114, 184)
 local status = make("TextLabel", "parado", 8, 150, 184)
 
@@ -171,7 +171,8 @@ local function process(label)
 	local remaining = (ringSize - st.core) / speed
 	status.Text = string.format("falta %dms", math.max(0, math.floor(remaining * 1000)))
 
-	if not st.clicked and remaining <= lead then
+	-- trava: nunca toca com o anel ainda longe do botao
+	if not st.clicked and remaining <= lead and ringSize <= st.core * 1.4 then
 		st.clicked = true
 		click(label)
 		status.Text = "clicou " .. label.Text
@@ -198,7 +199,7 @@ track(toggle.Activated:Connect(function()
 end))
 
 local function setLead(v: number)
-	lead = math.clamp(v, -0.15, 0.25)
+	lead = math.clamp(v, -0.15, 0.1)
 	ratioText.Text = string.format("adiantar: %dms", math.floor(lead * 1000 + 0.5))
 end
 track(minus.Activated:Connect(function() setLead(lead - 0.01) end))
