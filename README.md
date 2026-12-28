@@ -10,6 +10,7 @@ local bolas, branca, raio, mesa = {}, nil, 0.3, nil
 local tacos = {}
 local ultimoTaco, anteriores, parado = nil, {}, 0
 local buracos = {}
+local tempoMexendo = 0
 
 local pasta = Instance.new("Folder")
 pasta.Name = "SinucaESP"
@@ -230,8 +231,8 @@ local function direcao()
 			end
 		end
 	end
-	if not melhor then return nil, "sem taco" end
-	local fonte = "taco"
+	local fonte = melhor and "taco" or "camera"
+	melhor = melhor or workspace.CurrentCamera.CFrame.LookVector
 	if ultimoTaco and ultimoTaco:Dot(melhor) > 0.9999 then
 		melhor = ultimoTaco
 	else
@@ -344,7 +345,8 @@ local function mexendo()
 		anteriores[b] = p
 	end
 	parado = mexeu and 0 or parado + 1
-	return parado < 6
+	if mexeu then tempoMexendo += 1 else tempoMexendo = 0 end
+	return parado < 6 and tempoMexendo < 240
 end
 
 local function desenhar()
@@ -387,7 +389,7 @@ local conn = RunService.Heartbeat:Connect(function(dt)
 	scan -= dt
 	quadro -= dt
 	if scan <= 0 then
-		scan = 3
+		scan = 1
 		local ok, erro = pcall(procurarBolas)
 		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
