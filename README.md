@@ -11,7 +11,7 @@ local env = getgenv and getgenv() or _G
 if env.RyuzakiCleanup then pcall(env.RyuzakiCleanup) end
 
 local enabled = false
-local ratio = 1.15 -- clica quando anel <= botao * ratio
+local lead = 0.05 -- segundos de antecedencia para compensar o atraso do toque
 local useTouch = UIS.TouchEnabled
 local connections, labels, states = {}, {}, {}
 
@@ -43,11 +43,12 @@ local function make(class: string, text: string, x: number, y: number, w: number
 	return o
 end
 
-local title = make("TextLabel", "Ryuzaki Hub", 8, 6, 148)
+local title = make("TextLabel", "Ryuzaki Hub", 8, 6, 112)
+local mini = make("TextButton", "-", 126, 6, 30)
 local close = make("TextButton", "X", 162, 6, 30)
 local toggle = make("TextButton", "Auto Perfeito: OFF", 8, 42, 184)
 local minus = make("TextButton", "-", 8, 78, 40)
-local ratioText = make("TextLabel", "tempo: 1.15", 52, 78, 96)
+local ratioText = make("TextLabel", "adiantar: 50ms", 52, 78, 96)
 local plus = make("TextButton", "+", 152, 78, 40)
 local modeBtn = make("TextButton", useTouch and "clique: toque" or "clique: mouse", 8, 114, 184)
 local status = make("TextLabel", "parado", 8, 150, 184)
@@ -99,11 +100,11 @@ local function click(o)
 	task.spawn(function()
 		if useTouch then
 			VIM:SendTouchEvent(7, 0, pos.X, pos.Y)
-			task.wait(0.03)
+			task.wait()
 			VIM:SendTouchEvent(7, 2, pos.X, pos.Y)
 		else
 			VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, true, game, 0)
-			task.wait(0.03)
+			task.wait()
 			VIM:SendMouseButtonEvent(pos.X, pos.Y, 0, false, game, 0)
 		end
 	end)
@@ -134,6 +135,7 @@ local function process(label)
 				st.sizes[o] = s.X
 				if last and s.X > last + 8 then
 					st.clicked, st.core, st.ring = false, nil, nil
+					st.hist = nil
 				end
 				if o ~= label and (o == st.ring or (last and s.X < last - 0.5)) then
 					if s.X < ringSize then ring, ringSize = o, s.X end
@@ -155,9 +157,21 @@ local function process(label)
 		st.core = core
 	end
 
-	status.Text = string.format("anel %.2f", ringSize / st.core)
+	-- velocidade do anel nos ultimos ~120ms, para prever quando encosta no botao
+	local now = os.clock()
+	st.hist = st.hist or {}
+	table.insert(st.hist, { t = now, s = ringSize })
+	while #st.hist > 2 and now - st.hist[1].t > 0.12 do
+		table.remove(st.hist, 1)
+	end
+	local first = st.hist[1]
+	local speed = now > first.t and (first.s - ringSize) / (now - first.t) or 0
+	if speed <= 0 then return end
 
-	if not st.clicked and ringSize <= st.core * ratio then
+	local remaining = (ringSize - st.core) / speed
+	status.Text = string.format("falta %dms", math.max(0, math.floor(remaining * 1000)))
+
+	if not st.clicked and remaining <= lead then
 		st.clicked = true
 		click(label)
 		status.Text = "clicou " .. label.Text
@@ -183,12 +197,22 @@ track(toggle.Activated:Connect(function()
 	status.Text = enabled and "esperando peixe" or "parado"
 end))
 
-local function setRatio(v: number)
-	ratio = math.clamp(v, 0.9, 2)
-	ratioText.Text = string.format("tempo: %.2f", ratio)
+local function setLead(v: number)
+	lead = math.clamp(v, -0.15, 0.25)
+	ratioText.Text = string.format("adiantar: %dms", math.floor(lead * 1000 + 0.5))
 end
-track(minus.Activated:Connect(function() setRatio(ratio - 0.05) end))
-track(plus.Activated:Connect(function() setRatio(ratio + 0.05) end))
+track(minus.Activated:Connect(function() setLead(lead - 0.01) end))
+track(plus.Activated:Connect(function() setLead(lead + 0.01) end))
+
+local minimized = false
+track(mini.Activated:Connect(function()
+	minimized = not minimized
+	for _, o in ipairs({ toggle, minus, ratioText, plus, modeBtn, status }) do
+		o.Visible = not minimized
+	end
+	mini.Text = minimized and "+" or "-"
+	frame.Size = UDim2.fromOffset(200, minimized and 42 or 196)
+end))
 track(modeBtn.Activated:Connect(function()
 	useTouch = not useTouch
 	modeBtn.Text = useTouch and "clique: toque" or "clique: mouse"
