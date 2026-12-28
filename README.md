@@ -214,7 +214,12 @@ local function para3D(v)
 end
 
 local function direcao()
-	if not alvoMira then return nil, "toque na mesa" end
+	if not alvoMira then
+		local v = workspace.CurrentCamera.CFrame.LookVector
+		local c = Vector2.new(v:Dot(mesa.x), v:Dot(mesa.z))
+		if c.Magnitude < 0.01 then return nil, "gire a camera" end
+		return c.Unit, "camera"
+	end
 	local d = alvoMira - para2D(branca.Position)
 	if d.Magnitude < raio then return nil, "toque mais longe" end
 	return d.Unit, "travada"
@@ -222,7 +227,6 @@ end
 
 local toques = {}
 local tocar = UIS.InputBegan:Connect(function(input, usado)
-	if usado then return end
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 		toques[input] = Vector2.new(input.Position.X, input.Position.Y)
 	end
@@ -361,6 +365,12 @@ local function desenhar()
 		end
 		for _, c in cacapas() do
 			esfera(c, raio, Color3.fromRGB(255, 60, 60))
+		end
+		for _, b in bolas do
+			if b.Parent and math.abs(b.Position.Y - branca.Position.Y) < raio then
+				peca(Enum.PartType.Ball, Vector3.one * raio * 2.5, CFrame.new(b.Position), Color3.fromRGB(0, 220, 255))
+				pool[usados].Transparency = 0.6
+			end
 		end
 	else
 		status.Text = ligado and `sem mesa | bolas: {#bolas}` or "desligado"
