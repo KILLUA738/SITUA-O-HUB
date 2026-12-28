@@ -7,6 +7,7 @@ if env.SinucaStop then pcall(env.SinucaStop) end
 
 local margem, inverter, ligado = 0, false, true
 local bolas, branca, raio, mesa = {}, nil, 0.3, nil
+local tacos = {}
 
 local pasta = Instance.new("Folder")
 pasta.Name = "SinucaESP"
@@ -128,13 +129,22 @@ end)
 
 local function procurarBolas()
 	local grupos = {}
+	tacos = {}
+	local char = lp.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
 	for _, p in workspace:GetDescendants() do
-		if p:IsA("BasePart") and p.Transparency < 0.9 and not p:IsDescendantOf(pasta) then
+		if p:IsA("BasePart") and not p:IsDescendantOf(pasta)
+			and (not root or (p.Position - root.Position).Magnitude < 45) then
+			local d = p.Size
+			local maior = math.max(d.X, d.Y, d.Z)
+			local meio = d.X + d.Y + d.Z - maior - math.min(d.X, d.Y, d.Z)
+			if maior > 3 and meio < 0.6 then table.insert(tacos, p) end
 			local s = p.Size
 			local nome = p.Name:lower()
 			local redonda = (p:IsA("Part") and p.Shape == Enum.PartType.Ball)
 				or nome:find("ball") or nome:find("bola")
-			if redonda and s.X < 3 and math.abs(s.X - s.Y) < 0.05 and math.abs(s.X - s.Z) < 0.05 then
+				or (p:IsA("MeshPart") and s.X < 1.5)
+			if redonda and p.Transparency < 0.9 and s.X < 3 and math.abs(s.X - s.Y) < 0.05 and math.abs(s.X - s.Z) < 0.05 then
 				local k = math.floor(s.X * 20 + 0.5)
 				grupos[k] = grupos[k] or {}
 				table.insert(grupos[k], p)
@@ -192,8 +202,8 @@ end
 
 local function direcao()
 	local melhor, dist = nil, math.huge
-	for _, p in workspace:GetDescendants() do
-		if p:IsA("BasePart") and p.Transparency < 0.5 and p.Material ~= Enum.Material.Neon then
+	for _, p in tacos do
+		if p.Parent and p.Transparency < 0.5 and p.Material ~= Enum.Material.Neon then
 			local s = p.Size
 			local eixo, len, esp
 			if s.X >= s.Y and s.X >= s.Z then
@@ -331,7 +341,7 @@ local function desenhar()
 			esfera(c, raio, Color3.fromRGB(255, 60, 60))
 		end
 	else
-		status.Text = ligado and "bola branca ou mesa nao achada" or "desligado"
+		status.Text = ligado and `sem mesa | bolas: {#bolas}` or "desligado"
 	end
 	for i = usados + 1, #pool do
 		pool[i].Transparency = 1
@@ -344,11 +354,13 @@ local conn = RunService.Heartbeat:Connect(function(dt)
 	quadro -= dt
 	if scan <= 0 then
 		scan = 2
-		procurarBolas()
+		local ok, erro = pcall(procurarBolas)
+		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
 	if quadro <= 0 then
 		quadro = 0.1
-		desenhar()
+		local ok, erro = pcall(desenhar)
+		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
 end)
 
