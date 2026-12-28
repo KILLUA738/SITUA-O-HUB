@@ -11,6 +11,7 @@ local tacos = {}
 local ultimoTaco, anteriores, parado = nil, {}, 0
 local buracos = {}
 local tempoMexendo = 0
+local alvoMira = nil
 
 local pasta = Instance.new("Folder")
 pasta.Name = "SinucaESP"
@@ -83,8 +84,8 @@ local liga = botao(corpo, "ESP: ON", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 
 end)
 liga.BackgroundColor3 = verde
 
-botao(corpo, "Inverter mira", UDim2.fromOffset(0, 38), UDim2.new(1, 0, 0, 32), function()
-	inverter = not inverter
+botao(corpo, "Limpar mira", UDim2.fromOffset(0, 38), UDim2.new(1, 0, 0, 32), function()
+	alvoMira = nil
 end)
 botao(corpo, "Mesa -", UDim2.fromOffset(0, 76), UDim2.new(0.5, -3, 0, 32), function()
 	margem += 0.1
@@ -163,8 +164,11 @@ local function procurarBolas()
 	for _, g in grupos do
 		if #g > #melhor then melhor = g end
 	end
+	local anterior = branca
 	bolas, branca = melhor, nil
+	if anterior and table.find(bolas, anterior) then branca = anterior end
 	for _, b in bolas do
+		if branca then break end
 		local n = b.Name:lower()
 		if n:find("cue") or n:find("branca") or n:find("white") or n == "0" then branca = b break end
 	end
@@ -176,6 +180,7 @@ local function procurarBolas()
 	end
 	if not branca then mesa = nil return end
 	raio = branca.Size.X / 2
+	if mesa and (branca.Position - mesa.c).Magnitude < math.max(mesa.hx, mesa.hz) * 1.3 then return end
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -209,39 +214,35 @@ local function para3D(v)
 end
 
 local function direcao()
-	local melhor, dist = nil, math.huge
-	for _, p in tacos do
-		if p.Parent and p.Transparency < 0.5 and p.Material ~= Enum.Material.Neon then
-			local s = p.Size
-			local eixo, len, esp
-			if s.X >= s.Y and s.X >= s.Z then
-				eixo, len, esp = p.CFrame.RightVector, s.X, math.max(s.Y, s.Z)
-			elseif s.Y >= s.Z then
-				eixo, len, esp = p.CFrame.UpVector, s.Y, math.max(s.X, s.Z)
-			else
-				eixo, len, esp = p.CFrame.LookVector, s.Z, math.max(s.X, s.Y)
-			end
-			if len > raio * 10 and esp < raio * 2 then
-				local ate = branca.Position - p.Position
-				local fora = (ate - eixo * ate:Dot(eixo)).Magnitude
-				if fora < raio * 2 and ate.Magnitude < len * 1.5 and ate.Magnitude < dist then
-					dist = ate.Magnitude
-					melhor = eixo * math.sign(ate:Dot(eixo))
-				end
-			end
-		end
-	end
-	local fonte = melhor and "taco" or "camera"
-	melhor = melhor or workspace.CurrentCamera.CFrame.LookVector
-	if ultimoTaco and ultimoTaco:Dot(melhor) > 0.9999 then
-		melhor = ultimoTaco
-	else
-		ultimoTaco = melhor
-	end
-	local d = Vector2.new(melhor:Dot(mesa.x), melhor:Dot(mesa.z))
-	if d.Magnitude < 0.01 then return nil, fonte end
-	return d.Unit * (inverter and -1 or 1), fonte
+	if not alvoMira then return nil, "toque na mesa" end
+	local d = alvoMira - para2D(branca.Position)
+	if d.Magnitude < raio then return nil, "toque mais longe" end
+	return d.Unit, "travada"
 end
+
+local toques = {}
+local tocar = UIS.InputBegan:Connect(function(input, usado)
+	if usado then return end
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		toques[input] = Vector2.new(input.Position.X, input.Position.Y)
+	end
+end)
+
+local largar = UIS.InputEnded:Connect(function(input)
+	local comeco = toques[input]
+	toques[input] = nil
+	if not comeco or not mesa or not branca then return end
+	local fim = Vector2.new(input.Position.X, input.Position.Y)
+	if (fim - comeco).Magnitude > 15 then return end
+	local ray = workspace.CurrentCamera:ScreenPointToRay(fim.X, fim.Y)
+	if math.abs(ray.Direction.Y) < 0.01 then return end
+	local t = (branca.Position.Y - ray.Origin.Y) / ray.Direction.Y
+	if t <= 0 then return end
+	local v = para2D(ray.Origin + ray.Direction * t)
+	if math.abs(v.X) <= mesa.hx and math.abs(v.Y) <= mesa.hz then
+		alvoMira = v
+	end
+end)
 
 local usados = 0
 local pool = {}
@@ -336,24 +337,9 @@ local function rolar(pos, dir, ignorar, cor, resto)
 	end
 end
 
-local function mexendo()
-	local mexeu = false
-	for _, b in bolas do
-		local p = b.Position
-		local naMesa = b.Parent and math.abs(p.Y - branca.Position.Y) < raio
-		if naMesa and anteriores[b] and (p - anteriores[b]).Magnitude > 0.03 then mexeu = true end
-		anteriores[b] = p
-	end
-	parado = mexeu and 0 or parado + 1
-	if mexeu then tempoMexendo += 1 else tempoMexendo = 0 end
-	return parado < 6 and tempoMexendo < 240
-end
-
 local function desenhar()
 	usados = 0
-	if ligado and branca and branca.Parent and mesa and mexendo() then
-		status.Text = "bolas em movimento"
-	elseif ligado and branca and branca.Parent and mesa then
+	if ligado and branca and branca.Parent and mesa then
 		local dir, fonte = direcao()
 		status.Text = `bolas: {#bolas} | mira: {fonte}`
 		if dir then
@@ -389,12 +375,12 @@ local conn = RunService.Heartbeat:Connect(function(dt)
 	scan -= dt
 	quadro -= dt
 	if scan <= 0 then
-		scan = 1
+		scan = 3
 		local ok, erro = pcall(procurarBolas)
 		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
 	if quadro <= 0 then
-		quadro = 1 / 30
+		quadro = 0.1
 		local ok, erro = pcall(desenhar)
 		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
@@ -404,6 +390,8 @@ env.SinucaStop = function()
 	conn:Disconnect()
 	arrastar:Disconnect()
 	soltar:Disconnect()
+	tocar:Disconnect()
+	largar:Disconnect()
 	pasta:Destroy()
 	gui:Destroy()
 end
