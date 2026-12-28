@@ -8,6 +8,7 @@ if env.SinucaStop then pcall(env.SinucaStop) end
 local margem, inverter, ligado = 0, false, true
 local bolas, branca, raio, mesa = {}, nil, 0.3, nil
 local tacos = {}
+local ultimoTaco, anteriores, parado = nil, {}, 0
 
 local pasta = Instance.new("Folder")
 pasta.Name = "SinucaESP"
@@ -223,8 +224,13 @@ local function direcao()
 			end
 		end
 	end
-	local fonte = melhor and "taco" or "camera"
-	melhor = melhor or workspace.CurrentCamera.CFrame.LookVector
+	if not melhor then return nil, "sem taco" end
+	local fonte = "taco"
+	if ultimoTaco and ultimoTaco:Dot(melhor) > 0.9999 then
+		melhor = ultimoTaco
+	else
+		ultimoTaco = melhor
+	end
 	local d = Vector2.new(melhor:Dot(mesa.x), melhor:Dot(mesa.z))
 	if d.Magnitude < 0.01 then return nil, fonte end
 	return d.Unit * (inverter and -1 or 1), fonte
@@ -315,9 +321,22 @@ local function rolar(pos, dir, ignorar, cor, resto)
 	end
 end
 
+local function mexendo()
+	local mexeu = false
+	for _, b in bolas do
+		local p = b.Position
+		if anteriores[b] and (p - anteriores[b]).Magnitude > 0.01 then mexeu = true end
+		anteriores[b] = p
+	end
+	parado = mexeu and 0 or parado + 1
+	return parado < 6
+end
+
 local function desenhar()
 	usados = 0
-	if ligado and branca and branca.Parent and mesa then
+	if ligado and branca and branca.Parent and mesa and mexendo() then
+		status.Text = "bolas em movimento"
+	elseif ligado and branca and branca.Parent and mesa then
 		local dir, fonte = direcao()
 		status.Text = `bolas: {#bolas} | mira: {fonte}`
 		if dir then
@@ -353,12 +372,12 @@ local conn = RunService.Heartbeat:Connect(function(dt)
 	scan -= dt
 	quadro -= dt
 	if scan <= 0 then
-		scan = 2
+		scan = 3
 		local ok, erro = pcall(procurarBolas)
 		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
 	if quadro <= 0 then
-		quadro = 0.1
+		quadro = 1 / 30
 		local ok, erro = pcall(desenhar)
 		if not ok then status.Text = "erro: " .. tostring(erro) end
 	end
