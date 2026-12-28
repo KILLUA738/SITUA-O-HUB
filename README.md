@@ -9,6 +9,7 @@ local margem, inverter, ligado = 0, false, true
 local bolas, branca, raio, mesa = {}, nil, 0.3, nil
 local tacos = {}
 local ultimoTaco, anteriores, parado = nil, {}, 0
+local buracos = {}
 
 local pasta = Instance.new("Folder")
 pasta.Name = "SinucaESP"
@@ -131,6 +132,7 @@ end)
 local function procurarBolas()
 	local grupos = {}
 	tacos = {}
+	buracos = {}
 	local char = lp.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	for _, p in workspace:GetDescendants() do
@@ -140,6 +142,10 @@ local function procurarBolas()
 			local maior = math.max(d.X, d.Y, d.Z)
 			local meio = d.X + d.Y + d.Z - maior - math.min(d.X, d.Y, d.Z)
 			if maior > 3 and meio < 0.6 then table.insert(tacos, p) end
+			local n = p.Name:lower()
+			if maior < 2 and (n:find("pocket") or n:find("cacapa") or n:find("buraco") or n:find("hole")) then
+				table.insert(buracos, p)
+			end
 			local s = p.Size
 			local nome = p.Name:lower()
 			local redonda = (p:IsA("Part") and p.Shape == Enum.PartType.Ball)
@@ -176,7 +182,7 @@ local function procurarBolas()
 	table.insert(ignorar, pasta)
 	params.FilterDescendantsInstances = ignorar
 	local hit = workspace:Raycast(branca.Position, Vector3.new(0, -raio * 6, 0), params)
-	if not hit then mesa = nil return end
+	if not hit then return end
 
 	local felt = hit.Instance
 	local cf, s = felt.CFrame, felt.Size
@@ -267,6 +273,14 @@ end
 
 local function cacapas()
 	local x, z = mesa.hx - margem, mesa.hz - margem
+	local reais = {}
+	for _, p in buracos do
+		local v = para2D(p.Position)
+		if math.abs(v.X) < mesa.hx + 1 and math.abs(v.Y) < mesa.hz + 1 then
+			table.insert(reais, v)
+		end
+	end
+	if #reais == 6 then return reais end
 	return {
 		Vector2.new(-x, -z), Vector2.new(0, -z), Vector2.new(x, -z),
 		Vector2.new(-x, z), Vector2.new(0, z), Vector2.new(x, z),
@@ -283,7 +297,7 @@ local function rolar(pos, dir, ignorar, cor, resto)
 		if tz >= 0 and tz < t then t, tipo = tz, "z" end
 
 		for _, b in bolas do
-			if b.Parent and not ignorar[b] then
+			if b.Parent and not ignorar[b] and math.abs(b.Position.Y - branca.Position.Y) < raio then
 				local m = para2D(b.Position) - pos
 				local proj = m:Dot(dir)
 				local q = (raio * 2) ^ 2 - (m:Dot(m) - proj * proj)
@@ -297,7 +311,7 @@ local function rolar(pos, dir, ignorar, cor, resto)
 		for _, c in cacapas() do
 			local m = c - pos
 			local proj = m:Dot(dir)
-			if proj > 0 and proj <= t + raio * 2 and (m - dir * proj).Magnitude < raio * 1.7 then
+			if proj > 0 and proj <= t + raio * 2 and (m - dir * proj).Magnitude < raio * 1.1 then
 				linha(pos, c, cor)
 				esfera(c, raio * 4, Color3.fromRGB(0, 255, 90))
 				return
@@ -325,7 +339,8 @@ local function mexendo()
 	local mexeu = false
 	for _, b in bolas do
 		local p = b.Position
-		if anteriores[b] and (p - anteriores[b]).Magnitude > 0.01 then mexeu = true end
+		local naMesa = b.Parent and math.abs(p.Y - branca.Position.Y) < raio
+		if naMesa and anteriores[b] and (p - anteriores[b]).Magnitude > 0.03 then mexeu = true end
 		anteriores[b] = p
 	end
 	parado = mexeu and 0 or parado + 1
